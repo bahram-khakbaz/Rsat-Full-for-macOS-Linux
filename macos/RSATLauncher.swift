@@ -2,7 +2,7 @@ import AppKit
 import WebKit
 import Foundation
 
-class Launcher: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+class Launcher: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
     var window: NSWindow!
     let status = NSTextField(labelWithString: "Starting Docker and RSAT…")
     let spinner = NSProgressIndicator()
@@ -12,6 +12,7 @@ class Launcher: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDeleg
     var running = false
     var process: Process?
     var config: [String:String] = [:]
+    let serial = SerialBridge()
     var downloads: [ObjectIdentifier:(temporary:URL,destination:URL)] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -105,13 +106,22 @@ class Launcher: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDeleg
         status.isHidden = true; retry.isHidden = true; logs.isHidden = true
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
+        configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "rsatSerial")
         let browser = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
         browser.autoresizingMask = [.width,.height]
         browser.navigationDelegate = self
         browser.uiDelegate = self
         window.contentView!.addSubview(browser); web = browser
+        serial.web = browser
+        serial.window = window
         browser.load(URLRequest(url: URL(string: "http://localhost:8080/#users")!))
     }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        serial.handle(message, reply: replyHandler)
+    }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { serial.close() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { serial.close() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         webView.removeFromSuperview(); web = nil; status.isHidden = false
         fail("The local panel could not load. Retry to check its services.")
@@ -168,7 +178,7 @@ class Launcher: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDeleg
         }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-    func applicationWillTerminate(_ notification: Notification) { process?.terminate() }
+    func applicationWillTerminate(_ notification: Notification) { serial.close(); process?.terminate() }
 }
 
 let app = NSApplication.shared
@@ -183,3 +193,242 @@ for (title,action,key) in [("Cut",#selector(NSText.cut(_:)),"x"),("Copy",#select
 editItem.submenu = editMenu; mainMenu.addItem(editItem); app.mainMenu = mainMenu
 app.delegate = delegate
 app.run()
+
+private final class SerialAuthorization: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+final class SerialBridge {
+    typealias Reply = (Any?, String?) -> Void
+    weak var web: WKWebView?
+    weak var window: NSWindow?
+    private var task: Process?
+    private var input: FileHandle?
+    private var output: FileHandle?
+    private var buffered = Data()
+    private var generation = UUID()
+    private var identity: String?
+    private var lease: Timer?
+    private var busy = false
+    private var selecting = false
+    private lazy var auth = URLSession(configuration: .ephemeral, delegate: SerialAuthorization(), delegateQueue: nil)
+    private let protocols = ["xmodem", "xmodem-1k", "ymodem", "zmodem"]
+
+    private func ports() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? [])
+            .filter { $0.hasPrefix("cu.") && !$0.hasPrefix("cu.Bluetooth") && $0 != "cu.debug-console" }
+            .map { "/dev/" + $0 }.sorted()
+    }
+
+    private var trustedPage: Bool {
+        guard let url = web?.url else { return false }
+        return url.scheme == "http" && url.host == "localhost" && url.port == 8080 && url.path == "/"
+    }
+
+    private func authorized(_ token: String, _ completion: @escaping (String?) -> Void) {
+        var request = URLRequest(url: URL(string: "http://localhost:8080/api/auth/me")!, timeoutInterval: 4)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        auth.dataTask(with: request) { data, response, _ in
+            var user: String?
+            if (response as? HTTPURLResponse)?.statusCode == 200,
+               let data, let account = (try? JSONSerialization.jsonObject(with: data)) as? [String: String],
+               let role = account["role"], ["admin", "network"].contains(role) {
+                user = account["username"]
+            }
+            let verified = user
+            DispatchQueue.main.async { completion(verified) }
+        }.resume()
+    }
+
+    func handle(_ message: WKScriptMessage, reply: @escaping Reply) {
+        let frame = message.frameInfo
+        guard message.webView === web, trustedPage, frame.isMainFrame,
+              frame.securityOrigin.protocol == "http", frame.securityOrigin.host == "localhost",
+              frame.securityOrigin.port == 8080, let args = message.body as? [String: Any],
+              let action = args["action"] as? String else { reply(nil, "Untrusted console page."); return }
+        if action == "version" { reply(1, nil); return }
+        if action == "close" { close(); reply(true, nil); return }
+        if action == "input" || action == "cancel" {
+            guard identity != nil, task?.isRunning == true else { reply(nil, "Serial console is disconnected."); return }
+            if action == "input" {
+                guard !busy, let data = args["data"] as? String, data.utf8.count <= 24000,
+                      Data(base64Encoded: data) != nil else { reply(nil, "Serial input is unavailable."); return }
+                reply(write(["action": action, "data": data]), nil)
+            } else {
+                reply(write(["action": action]), nil)
+            }
+            return
+        }
+        guard let token = args["token"] as? String, !token.isEmpty, token.utf8.count < 8192 else {
+            reply(nil, "Sign in to open the serial console."); return
+        }
+        let requested = generation
+        authorized(token) { [weak self] user in
+            guard let self, self.trustedPage, self.generation == requested else { reply(nil, "Console page changed."); return }
+            guard let user else {
+                if action == "check" { self.close(); self.emit(["type":"disconnected", "message":"Panel authorization expired."]) }
+                reply(nil, "A valid network or administrator session is required."); return
+            }
+            switch action {
+            case "ports": reply(self.ports(), nil)
+            case "connect": self.choosePort(args, user: user, reply: reply)
+            case "check":
+                guard self.identity == user else { reply(nil, "Serial console is disconnected."); return }
+                self.renewLease()
+                reply(true, nil)
+            case "transfer":
+                guard self.identity == user else { reply(nil, "Serial console is disconnected."); return }
+                self.renewLease()
+                self.chooseFile(args, reply: reply)
+            default: reply(nil, "Unknown console action.")
+            }
+        }
+    }
+
+    private func renewLease() {
+        lease?.invalidate()
+        lease = Timer.scheduledTimer(withTimeInterval: 45, repeats: false) { [weak self] _ in
+            self?.close()
+            self?.emit(["type":"disconnected", "message":"Panel session check timed out."])
+        }
+    }
+
+    private func choosePort(_ args: [String: Any], user: String, reply: @escaping Reply) {
+        guard !selecting, task == nil, let window, let port = args["port"] as? String, ports().contains(port),
+              let baud = args["baud"] as? Int, [9600, 19200, 38400, 57600, 115200].contains(baud),
+              let bits = args["bits"] as? Int, [7, 8].contains(bits),
+              let stops = args["stops"] as? Int, [1, 2].contains(stops),
+              let parity = args["parity"] as? String, ["none", "even", "odd"].contains(parity),
+              let flow = args["flow"] as? String, ["none", "hardware", "software"].contains(flow) else {
+            reply(nil, "Select an available serial port and valid settings."); return
+        }
+        let request = generation
+        selecting = true
+        let alert = NSAlert()
+        alert.messageText = "Open serial console?"
+        alert.informativeText = port + " at " + String(baud) + " baud"
+        alert.addButton(withTitle: "Connect")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, self.generation == request, self.trustedPage else { reply(nil, "Console page changed."); return }
+            self.selecting = false
+            guard response == .alertFirstButtonReturn else { reply(false, nil); return }
+            self.open([port, String(baud), String(bits), parity, String(stops), flow], user: user, reply: reply)
+        }
+    }
+
+    private func open(_ arguments: [String], user: String, reply: @escaping Reply) {
+        guard let script = Bundle.main.path(forResource: "serial-console", ofType: "py") else {
+            reply(nil, "The serial console helper is missing."); return
+        }
+        let next = Process()
+        let toHelper = Pipe(), fromHelper = Pipe()
+        next.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        next.arguments = ["-u", script] + arguments
+        next.standardInput = toHelper
+        next.standardOutput = fromHelper
+        next.standardError = FileHandle.nullDevice
+        let request = generation
+        fromHelper.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == request else { return }
+                if data.isEmpty {
+                    self.close()
+                    self.emit(["type":"disconnected"])
+                    return
+                }
+                self.consume(data)
+            }
+        }
+        do {
+            try next.run()
+            task = next
+            input = toHelper.fileHandleForWriting
+            output = fromHelper.fileHandleForReading
+            identity = user
+            renewLease()
+            reply(true, nil)
+        } catch {
+            fromHelper.fileHandleForReading.readabilityHandler = nil
+            reply(nil, "The local serial helper could not start.")
+        }
+    }
+
+    private func consume(_ data: Data) {
+        buffered.append(data)
+        while let newline = buffered.firstIndex(of: 10) {
+            let line = buffered.prefix(upTo: newline)
+            buffered.removeSubrange(...newline)
+            if let item = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] {
+                if let type = item["type"] as? String, ["error", "complete", "cancelled"].contains(type) { busy = false }
+                emit(item)
+            }
+        }
+        if buffered.count > 64 * 1024 { close(); emit(["type":"disconnected", "message":"Invalid serial helper output."]) }
+    }
+
+    private func chooseFile(_ args: [String: Any], reply: @escaping Reply) {
+        guard !busy, !selecting, let window, let mode = args["direction"] as? String, ["send", "receive"].contains(mode),
+              let proto = args["protocol"] as? String, protocols.contains(proto) else {
+            reply(nil, "Choose a transfer protocol while the console is idle."); return
+        }
+        let selection: NSSavePanel
+        if mode == "send" {
+            let open = NSOpenPanel()
+            open.canChooseDirectories = false
+            open.allowsMultipleSelection = false
+            selection = open
+        } else {
+            let save = NSSavePanel()
+            save.nameFieldStringValue = "switch-file.bin"
+            selection = save
+        }
+        selection.title = (mode == "send" ? "Send file via " : "Receive file via ") + proto.uppercased()
+        let request = generation
+        selecting = true
+        selection.beginSheetModal(for: window) { [weak self] response in
+            guard let self, self.generation == request, self.identity != nil, self.trustedPage else {
+                reply(nil, "Serial console closed."); return
+            }
+            self.selecting = false
+            guard response == .OK, let url = selection.url else { reply(false, nil); return }
+            self.busy = self.write(["action":"transfer", "direction":mode, "protocol":proto, "path":url.path])
+            reply(self.busy, nil)
+        }
+    }
+
+    private func write(_ command: [String: String]) -> Bool {
+        guard let input, let bytes = try? JSONSerialization.data(withJSONObject: command) else { return false }
+        do { try input.write(contentsOf: bytes + Data([10])); return true }
+        catch { close(); emit(["type":"disconnected", "message":"Serial helper disconnected."]); return false }
+    }
+
+    private func emit(_ item: [String: Any]) {
+        guard trustedPage, let encoded = try? JSONSerialization.data(withJSONObject: item),
+              let text = String(data: encoded, encoding: .utf8) else { return }
+        web?.callAsyncJavaScript("window.dispatchEvent(new CustomEvent('rsat-serial', {detail: JSON.parse(message)}))",
+                                 arguments: ["message":text], in: nil, in: .page, completionHandler: nil)
+    }
+
+    func close() {
+        generation = UUID()
+        identity = nil
+        busy = false
+        selecting = false
+        lease?.invalidate()
+        lease = nil
+        output?.readabilityHandler = nil
+        try? input?.close()
+        if task?.isRunning == true { task?.terminate() }
+        input = nil
+        output = nil
+        task = nil
+        buffered = Data()
+    }
+}

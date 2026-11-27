@@ -548,3 +548,27 @@ button:disabled{cursor:not-allowed;opacity:.45}
   .app-ident small{display:none}
   .status-list>div{grid-template-columns:13px 140px minmax(0,1fr)}
 }
+
+.device-console {display:grid;gap:0;overflow:hidden}
+.device-console-heading,.device-console-settings,.device-console-terminal-bar,.device-console-transfer {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px}
+.device-console-heading {justify-content:space-between;border-bottom:1px solid var(--line)}
+.device-console-heading h2 {display:flex;align-items:center;gap:8px;margin:0;font-size:17px}
+.device-console-heading p {margin:5px 0 0;color:var(--muted)}
+.device-console-links {display:flex;gap:6px;flex-wrap:wrap}
+.device-console button {display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 10px;border:1px solid var(--line);background:#11252c;color:#e3eff4;cursor:pointer}
+.device-console button:hover:not(:disabled) {border-color:#80cddd}
+.device-console button:disabled {opacity:.45;cursor:default}
+.device-console label {display:grid;gap:4px;color:#a9c3cc;font-size:11px}
+.device-console select {min-height:30px;max-width:100%;background:#09191e;color:#e3eff4;border:1px solid var(--line);padding:4px}
+.device-console-settings {align-items:end}
+.device-console-port {flex:1 1 170px;min-width:0}
+.device-console .device-console-connect {background:#17414b;border-color:#4a8c9b}
+.device-console-terminal-bar {background:#112228;border-top:1px solid var(--line);padding-block:6px}
+.device-console-terminal-bar [role="status"] {color:#9bdce8;text-transform:capitalize;margin-right:auto}
+.device-console-terminal-bar label,.device-console-transfer label {display:flex;align-items:center}
+.device-console-terminal-bar label {margin-left:auto}
+.device-console-screen {height:clamp(260px,47vh,640px);min-width:0;padding:8px;background:#0b1418}
+.device-console-screen .xterm {height:100%}
+.device-console-transfer {border-top:1px solid var(--line)}
+.device-console-transfer span {color:var(--muted)}
+.device-console-message {margin:0 14px 10px}

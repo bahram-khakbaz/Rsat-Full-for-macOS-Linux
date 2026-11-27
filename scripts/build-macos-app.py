@@ -32,10 +32,11 @@ logdir = Path.home()/'Library/Logs/RSAT'
 (contents/'Resources/launcher.json').write_text(json.dumps({
     'repository': str(repo), 'log': str(logdir/'RSAT-startup.log')})+'\n')
 shutil.copyfile(repo/'macos/start-rsat.sh', contents/'Resources/start-rsat.sh')
+shutil.copyfile(repo/'macos/serial-console.py', contents/'Resources/serial-console.py')
 with (contents/'Info.plist').open('wb') as handle:
     plistlib.dump({'CFBundleExecutable':'RSATLauncher', 'CFBundleIdentifier':'com.bahram.rsat.mac',
-                  'CFBundleName':'RSAT', 'CFBundlePackageType':'APPL', 'CFBundleVersion':'3',
-                  'CFBundleShortVersionString':'1.3.0', 'LSMinimumSystemVersion':'13.0',
+                  'CFBundleName':'RSAT', 'CFBundlePackageType':'APPL', 'CFBundleVersion':'4',
+                  'CFBundleShortVersionString':'1.4.0', 'LSMinimumSystemVersion':'13.0',
                   'NSHighResolutionCapable':True,
                   'NSAppTransportSecurity':{'NSAllowsLocalNetworking':True}}, handle)
 subprocess.run(['codesign', '--force', '--sign', '-', str(output)], check=True)

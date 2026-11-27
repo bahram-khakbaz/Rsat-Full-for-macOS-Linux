@@ -29,7 +29,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - run: node --test src/api-errors.test.mjs src/file-transfer.test.mjs src/dns-browser.test.mjs src/ssh-sessions.test.mjs
+      - run: node --test src/*.test.mjs
       - run: npm run build
 
   powershell:
@@ -79,3 +79,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 scripts/build-macos-app.py
       - run: python3 macos/tests/test_launcher.py
+      - run: brew install lrzsz
+      - run: python3 macos/tests/test_serial_console.py

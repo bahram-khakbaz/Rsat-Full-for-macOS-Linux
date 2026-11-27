@@ -15,6 +15,7 @@ import IpamPanel from './IpamPanel.jsx'
 import DnsBrowser from './DnsBrowser.jsx'
 import {dnsRecordOwner} from './dns-browser.mjs'
 import {emptySessions,sessionReducer} from './ssh-sessions.mjs'
+import DeviceConsole from './DeviceConsole.jsx'
 
 const TOKEN='rsat_token'
 const enc=encodeURIComponent
@@ -30,6 +31,7 @@ const nav=[
   ['gpo','9','Group Policy',ShieldCheck],
   ['audit','0','Audit Log',FileClock],
   ['ssh','H','SSH Switches',Terminal],
+  ['console','C','Console & Transfer',Terminal],
   ['linux','L','Linux Servers',Server],
   ['files','F','File Transfer',Folder],
   ['settings','S','Settings',SlidersHorizontal],
@@ -916,17 +918,17 @@ function App(){
     setShell({summary:val(0),controllers:val(1)||[],replication:val(2)||[],ous:val(3)||[],audit:val(4)||[],health:val(5),settings:val(6)})
   }
   useEffect(()=>{api('/api/auth/me').then(setMe).catch(()=>{});refreshShell();const tick=setInterval(()=>setClock(new Date()),1000);const poll=setInterval(refreshShell,30000);const settingsChanged=()=>{refreshShell();setRevision(x=>x+1)};window.addEventListener('directory-settings-changed',settingsChanged);return()=>{clearInterval(tick);clearInterval(poll);window.removeEventListener('directory-settings-changed',settingsChanged)}},[])
-  const Page=useMemo(()=>({overview:Overview,domain:Domain,users:UsersPage,groups:GroupsPage,computers:ComputersPage,ous:OUsPage,recycle:RecyclePage,dns:DNSPage,dhcp:DHCPPage,gpo:GPOPage,audit:AuditPage,ssh:SSHPage,linux:LinuxServersPage,files:FilesPage,settings:SettingsPage})[section]||Overview,[section])
+  const Page=useMemo(()=>({overview:Overview,domain:Domain,users:UsersPage,groups:GroupsPage,computers:ComputersPage,ous:OUsPage,recycle:RecyclePage,dns:DNSPage,dhcp:DHCPPage,gpo:GPOPage,audit:AuditPage,ssh:SSHPage,console:DeviceConsole,linux:LinuxServersPage,files:FilesPage,settings:SettingsPage})[section]||Overview,[section])
   const domain=(shell.summary?.domain||shell.settings?.native?.domain||'DIRECTORY.LOCAL').toUpperCase(),dc=shell.controllers?.[0]?.name||'—'
   return <div className="admin-desktop">
     <header className="app-titlebar">
-      <div className="app-ident"><span className="app-icon">▣</span><b>RSAT FULL :: ACTIVE DIRECTORY ADMINISTRATION CENTER</b><small>v1.3.0</small></div>
+      <div className="app-ident"><span className="app-icon">▣</span><b>RSAT FULL :: ACTIVE DIRECTORY ADMINISTRATION CENTER</b><small>v1.4.0</small></div>
       <div className="connection-strip"><span className={shell.summary?'connected':'red-text'}>[ {shell.summary?'Connected':'Directory offline'} ]</span><span>Domain: <b className="green-text">{domain}</b></span><span>DC: <u>{dc}</u></span><span>{clock.toLocaleDateString()} &nbsp; {clock.toLocaleTimeString()}</span><span>▣ &nbsp; {me?.username||'admin'}⌄</span></div>
     </header>
     <nav className="module-tabs" aria-label="Management modules">{nav.map(([id,num,label,Icon])=><button key={id} title={label} aria-current={section===id?'page':undefined} className={section===id?'active':''} onClick={()=>setSection(id)}><span>[{num}]</span><Icon size={13}/><span>{label}</span></button>)}{sshSessions.items.length>0&&<button className={section==='ssh-sessions'?'active':''} onClick={()=>setSection('ssh-sessions')}><Terminal size={13}/> SSH SESSIONS ({sshSessions.items.length})</button>}</nav>
     <div className="desktop-main">
       <DirectoryTree section={section} setSection={setSection} shell={shell}/>
-      <div className="page-host">{section==='ssh-sessions'?null:!shell.health?<div className="loading">READING CONNECTION SETTINGS...</div>:shell.health?.connection_mode==='native'&&['recycle'].includes(section)?<NativeUnavailable section={section}/>:shell.health?.connection_mode==='native'&&section==='gpo'?<NativeGPO key={revision} notify={notify}/>:shell.health?.connection_mode==='native'&&['dns','dhcp'].includes(section)?<ServiceConnection key={section+revision} notify={notify}><Page notify={notify} native/></ServiceConnection>:<Page key={section==='settings'?'settings':revision} navigate={setSection} onOpenSsh={openSsh} sshSessions={sshSessions.items} notify={notify} native={shell.health?.connection_mode==='native'}/>}<SshSessionWorkspace state={sshSessions} dispatch={sessionDispatch} visible={['ssh','linux','ssh-sessions'].includes(section)}/></div>
+      <div className="page-host">{section==='ssh-sessions'?null:!shell.health?<div className="loading">READING CONNECTION SETTINGS...</div>:shell.health?.connection_mode==='native'&&['recycle'].includes(section)?<NativeUnavailable section={section}/>:shell.health?.connection_mode==='native'&&section==='gpo'?<NativeGPO key={revision} notify={notify}/>:shell.health?.connection_mode==='native'&&['dns','dhcp'].includes(section)?<ServiceConnection key={section+revision} notify={notify}><Page notify={notify} native/></ServiceConnection>:<Page key={section==='settings'?'settings':revision} navigate={setSection} onOpenSsh={openSsh} sshSessions={sshSessions.items} notify={notify} native={shell.health?.connection_mode==='native'}/>}<SshSessionWorkspace state={sshSessions} dispatch={sessionDispatch} visible={['ssh','linux','ssh-sessions','console'].includes(section)}/></div>
     </div>
     <BottomDock shell={shell} section={section}/>
     <Toast toast={toast}/>
