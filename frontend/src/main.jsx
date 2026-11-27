@@ -9,6 +9,7 @@ import {Terminal as XTerminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import './styles.css'
+import './appearance.css'
 import {formatApiError} from './api-errors.mjs'
 import FileTransferPage from './FileTransfer.jsx'
 import IpamPanel from './IpamPanel.jsx'
@@ -16,6 +17,7 @@ import DnsBrowser from './DnsBrowser.jsx'
 import {dnsRecordOwner} from './dns-browser.mjs'
 import {emptySessions,sessionReducer} from './ssh-sessions.mjs'
 import DeviceConsole from './DeviceConsole.jsx'
+import {AppearanceSettings, MatrixIntro, MatrixRain, useAppearance} from './Appearance.jsx'
 
 const TOKEN='rsat_token'
 const enc=encodeURIComponent
@@ -501,7 +503,7 @@ function GPOPage({notify}){
   </div>
 }
 
-function SettingsPage({notify}){
+function SettingsPage({notify,appearance,onPlayIntro}){
   const blankDc=()=>({name:'',host:'',ip:'',enabled:true,notes:''})
   const blankSite=()=>({name:'',code:'',description:'',dcs:[blankDc(),blankDc()]})
   const[cfg,setCfg]=useState({
@@ -673,6 +675,7 @@ function SettingsPage({notify}){
   if(loading)return <div className="loading">LOADING SYSTEM CONFIGURATION...</div>
 
   return <div className="settings-page">
+    <AppearanceSettings appearance={appearance} onPlayIntro={onPlayIntro}/>
     <section className="window-frame settings-connection direct-connection">
       <div className="window-title"><span>DIRECT MAC CONNECTION / NO WINDOWS WORKER</span><span>LDAPS · PORT 636</span></div>
       <div className="identity-model-note"><ShieldCheck size={18}/><div><b>CONNECT ONCE — DIRECTORY LOADS AUTOMATICALLY</b><span>The Mac backend connects directly to enabled DCs. Password is encrypted at rest; TLS requires a trusted CA or an explicitly approved DC certificate; hostname and certificate validity are checked. Corporate network/VPN and corporate DNS must be reachable.</span></div></div>
@@ -911,6 +914,10 @@ function App(){
   function openSsh(device,baseUrl){sessionDispatch({type:'open',id:crypto.randomUUID(),device,baseUrl})}
   useEffect(()=>{if(!sshSessions.items.some(x=>['CONNECTING','CONNECTED'].includes(x.status)))return;const warn=e=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[sshSessions.items])
   const[section,setSection]=useState(()=>location.hash.slice(1)||'users'),[revision,setRevision]=useState(0),[me,setMe]=useState(null),[toast,setToast]=useState(null),[clock,setClock]=useState(new Date()),[shell,setShell]=useState({summary:null,controllers:[],replication:[],ous:[],audit:[],health:null})
+  const appearance=useAppearance(me?.username)
+  const isMatrix=appearance.theme==='matrix'
+  const [introOpen,setIntroOpen]=useState(false),[consoleDockOpen,setConsoleDockOpen]=useState(false)
+  const hideDock=isMatrix&&section==='console'&&!consoleDockOpen
   function notify(text,kind='ok'){setToast({text,kind});setTimeout(()=>setToast(null),3200)}
   async function refreshShell(){
     const results=await Promise.allSettled([api('/api/domain/summary'),api('/api/domain/controllers'),api('/api/domain/replication'),api('/api/ad/ous'),api('/api/audit?limit=12'),api('/api/health'),api('/api/settings')])
@@ -920,17 +927,19 @@ function App(){
   useEffect(()=>{api('/api/auth/me').then(setMe).catch(()=>{});refreshShell();const tick=setInterval(()=>setClock(new Date()),1000);const poll=setInterval(refreshShell,30000);const settingsChanged=()=>{refreshShell();setRevision(x=>x+1)};window.addEventListener('directory-settings-changed',settingsChanged);return()=>{clearInterval(tick);clearInterval(poll);window.removeEventListener('directory-settings-changed',settingsChanged)}},[])
   const Page=useMemo(()=>({overview:Overview,domain:Domain,users:UsersPage,groups:GroupsPage,computers:ComputersPage,ous:OUsPage,recycle:RecyclePage,dns:DNSPage,dhcp:DHCPPage,gpo:GPOPage,audit:AuditPage,ssh:SSHPage,console:DeviceConsole,linux:LinuxServersPage,files:FilesPage,settings:SettingsPage})[section]||Overview,[section])
   const domain=(shell.summary?.domain||shell.settings?.native?.domain||'DIRECTORY.LOCAL').toUpperCase(),dc=shell.controllers?.[0]?.name||'—'
-  return <div className="admin-desktop">
+  return <div className="admin-desktop" data-theme={appearance.theme} data-effects={isMatrix&&appearance.effects?'on':'off'} data-section={section} data-dock={hideDock?'collapsed':'open'}>
+    {isMatrix&&<MatrixRain className="matrix-window-rain" animate={appearance.effects&&!introOpen}/>}
     <header className="app-titlebar">
       <div className="app-ident"><span className="app-icon">▣</span><b>RSAT FULL :: ACTIVE DIRECTORY ADMINISTRATION CENTER</b><small>v1.4.0</small></div>
-      <div className="connection-strip"><span className={shell.summary?'connected':'red-text'}>[ {shell.summary?'Connected':'Directory offline'} ]</span><span>Domain: <b className="green-text">{domain}</b></span><span>DC: <u>{dc}</u></span><span>{clock.toLocaleDateString()} &nbsp; {clock.toLocaleTimeString()}</span><span>▣ &nbsp; {me?.username||'admin'}⌄</span></div>
+      <div className="connection-strip"><span className={shell.summary?'connected':'red-text'}>[ {shell.summary?'Connected':'Directory offline'} ]</span><span>Domain: <b className="green-text">{domain}</b></span><span>DC: <u>{dc}</u></span><span>{clock.toLocaleDateString()} &nbsp; {clock.toLocaleTimeString()}</span><span>▣ &nbsp; {me?.username||'admin'}⌄</span>{isMatrix&&section==='console'&&<button type="button" className="matrix-dock-toggle" aria-expanded={!hideDock} onClick={()=>setConsoleDockOpen(value=>!value)}>{hideDock?'Show activity':'Hide activity'}</button>}</div>
     </header>
     <nav className="module-tabs" aria-label="Management modules">{nav.map(([id,num,label,Icon])=><button key={id} title={label} aria-current={section===id?'page':undefined} className={section===id?'active':''} onClick={()=>setSection(id)}><span>[{num}]</span><Icon size={13}/><span>{label}</span></button>)}{sshSessions.items.length>0&&<button className={section==='ssh-sessions'?'active':''} onClick={()=>setSection('ssh-sessions')}><Terminal size={13}/> SSH SESSIONS ({sshSessions.items.length})</button>}</nav>
     <div className="desktop-main">
       <DirectoryTree section={section} setSection={setSection} shell={shell}/>
-      <div className="page-host">{section==='ssh-sessions'?null:!shell.health?<div className="loading">READING CONNECTION SETTINGS...</div>:shell.health?.connection_mode==='native'&&['recycle'].includes(section)?<NativeUnavailable section={section}/>:shell.health?.connection_mode==='native'&&section==='gpo'?<NativeGPO key={revision} notify={notify}/>:shell.health?.connection_mode==='native'&&['dns','dhcp'].includes(section)?<ServiceConnection key={section+revision} notify={notify}><Page notify={notify} native/></ServiceConnection>:<Page key={section==='settings'?'settings':revision} navigate={setSection} onOpenSsh={openSsh} sshSessions={sshSessions.items} notify={notify} native={shell.health?.connection_mode==='native'}/>}<SshSessionWorkspace state={sshSessions} dispatch={sessionDispatch} visible={['ssh','linux','ssh-sessions','console'].includes(section)}/></div>
+      <div className="page-host">{section==='ssh-sessions'?null:!shell.health?<div className="loading">READING CONNECTION SETTINGS...</div>:shell.health?.connection_mode==='native'&&['recycle'].includes(section)?<NativeUnavailable section={section}/>:shell.health?.connection_mode==='native'&&section==='gpo'?<NativeGPO key={revision} notify={notify}/>:shell.health?.connection_mode==='native'&&['dns','dhcp'].includes(section)?<ServiceConnection key={section+revision} notify={notify}><Page notify={notify} native/></ServiceConnection>:<Page key={section==='settings'?'settings':revision} navigate={setSection} onOpenSsh={openSsh} sshSessions={sshSessions.items} notify={notify} appearance={appearance} onPlayIntro={()=>setIntroOpen(true)} native={shell.health?.connection_mode==='native'}/>}<SshSessionWorkspace state={sshSessions} dispatch={sessionDispatch} visible={['ssh','linux','ssh-sessions','console'].includes(section)}/></div>
     </div>
-    <BottomDock shell={shell} section={section}/>
+    {!hideDock&&<BottomDock shell={shell} section={section}/>}
+    {isMatrix&&introOpen&&<MatrixIntro onClose={()=>setIntroOpen(false)}/>}
     <Toast toast={toast}/>
   </div>
 }

@@ -38,7 +38,7 @@ function request(action, fields = {}) {
   })
 }
 
-export default function DeviceConsole({navigate}) {
+export default function DeviceConsole({navigate, appearance}) {
   const target = useRef(null)
   const terminal = useRef(null)
   const state = useRef('disconnected')
@@ -91,7 +91,7 @@ export default function DeviceConsole({navigate}) {
   }, [supported, refreshPorts])
 
   useEffect(() => {
-    const term = new Terminal({theme, fontFamily: 'Menlo, monospace', fontSize: 14, scrollback: 5000, cursorBlink: true, minimumContrastRatio: 4.5, allowProposedApi: true})
+    const term = new Terminal({theme, fontFamily: 'Menlo, monospace', fontSize: 14, scrollback: 5000, cursorBlink: true, minimumContrastRatio: 4.5, allowProposedApi: true, allowTransparency: true})
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(target.current)
@@ -211,6 +211,12 @@ export default function DeviceConsole({navigate}) {
     terminal.current.term.options.fontSize = fontSize
     terminal.current.fitTerminal()
   }, [fontSize])
+
+  const matrix = appearance?.theme === 'matrix'
+  useEffect(() => {
+    if (!terminal.current) return
+    terminal.current.term.options.theme = matrix ? {...theme, background: '#060e09c7'} : theme
+  }, [matrix])
 
   async function connect(event) {
     event.preventDefault()

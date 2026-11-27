@@ -51,6 +51,14 @@ protocol transfers against a local peer. The test does not write to a switch.
 
 Opening RSAT starts the existing Colima profile when necessary, starts the same Compose project without removing data, checks service health and loads the panel in a native window. Closing the window leaves the services running. After a Mac restart, open the app again. Startup errors offer Retry and a private log in `~/Library/Logs/RSAT/`. The app does not bypass panel login or start automatically at OS login. An expired session requires login again. Company network/VPN access is still needed for live management.
 
+## Appearance
+
+In **Settings → Appearance**, select **Classic** or **Matrix**. Your choice is
+saved for your panel account on this device. Matrix includes window-wide code
+rain and an optional intro. Turn off **Cinematic effects** to pause the rain.
+The app follows the system reduced-motion preference. In Console & Transfer,
+use **Show activity** to bring back the collapsed activity panels.
+
 ## Panel password
 
 The local panel account is separate from the AD and SSH accounts. To change its password, edit `ADMIN_PASSWORD` in the private `.env` file and reopen RSAT to apply the environment, or run `docker --context colima compose up -d`. Keep **JWT_SECRET unchanged**: it protects saved domain and switch credentials. Do not commit `.env` or password files.

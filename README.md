@@ -1,8 +1,8 @@
 # RSAT Full for macOS & Linux
 
-![RSAT native macOS app with synthetic example.local demo data](docs/images/rsat-demo-interface.png)
+![RSAT Matrix theme showing the Console & Transfer workspace with a sample switch session](docs/images/rsat-matrix-console.png)
 
-*Native macOS app, captured in an isolated demo environment with synthetic data only.*
+*Matrix theme with USB serial console and animated code rain, captured using synthetic demo data.*
 
 A cross-platform administration center for Microsoft Active Directory environments, designed to make the daily ADAC / ADUC / DNS / DHCP / Group Policy workflow usable from macOS and Linux.
 
@@ -11,6 +11,8 @@ The control plane and UI run on macOS/Linux. Direct mode connects to Active Dire
 > This is not a binary port of MMC. It is a web-native administration layer using directory protocols and optional Microsoft PowerShell/RSAT modules.
 
 ## Interface
+
+Open **Settings → Appearance** to switch between **Classic** and **Matrix**. Classic is the default. Matrix adds window-wide code rain, an optional cinematic intro, and a larger console layout with collapsible activity panels. **Cinematic effects** lets you pause the animation, and RSAT respects the operating system’s reduced-motion setting. Appearance preferences are saved per account on the current device. [View Classic](docs/images/rsat-demo-interface.png).
 
 SSH supports multiple concurrent sessions across **Linux Servers** and **SSH Switches**, including multiple connections to the same host. Each Connect opens an independent terminal tab. Use **SSH Sessions (N)** in the module bar to return to all open terminals. Switching modules, tabs or SFTP does not disconnect SSH; closing a session tab or clicking its Disconnect closes only that connection. Sessions and scrollback are kept in memory while RSAT remains open. Reloading or quitting RSAT closes all connections; active sessions trigger a browser leave-page warning where supported. Host-key verification, per-operator credentials and existing SSH permissions still apply.
 
